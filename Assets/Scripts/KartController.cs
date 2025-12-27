@@ -164,43 +164,43 @@ public class KartController : MonoBehaviour
                 );
 
                 // ПРЕОБРАЗУЕМ КРУТЯЩИЙ МОМЕНТ ДВИГАТЕЛЯ В СИЛУ НА КОЛЕСЕ
-                // Учитываем передаточное отношение и эффективность трансмиссии
                 float wheelTorque = engineTorque * _gearRatio * _drivetrainEfficiency;
-                float driveForce = wheelTorque / _wheelRadius; // F = M / r
+                float driveForce = wheelTorque / _wheelRadius;
 
                 // Делим на 2 задних колеса
                 Fx += driveForce * 0.5f;
-
-                // Debug
-                Debug.Log($"Engine: {engineTorque:F0}Nm -> Wheel: {wheelTorque:F0}Nm -> Force: {driveForce * 0.5f:F0}N");
             }
         }
 
         // 2) сопротивление качению
         Fx += -_rollingResistance * vLong;
 
-        // 3) боковая сила
-        Fy += -_lateralStiffness * vLat;
+        // 3) боковая сила С ОГРАНИЧЕНИЕМ
+        float maxLateralForce = normalForce * _frictionCoefficient * 0.7f; // 70% от трения
+        float rawLateralForce = -_lateralStiffness * vLat;
 
-        // 4) фрикционный круг
+        // Ограничиваем боковую силу
+        if (Mathf.Abs(rawLateralForce) > maxLateralForce)
+        {
+            rawLateralForce = Mathf.Sign(rawLateralForce) * maxLateralForce;
+        }
+
+        Fy += rawLateralForce;
+
+        // 4) фрикционный круг (общее ограничение)
         float frictionLimit = _frictionCoefficient * normalForce;
         float forceLength = Mathf.Sqrt(Fx * Fx + Fy * Fy);
-
-        // Debug фрикционных сил
-        Debug.Log($"Wheel {wheel.name}: Fx={Fx:F1}, Fy={Fy:F1}, Limit={frictionLimit:F1}");
 
         if (forceLength > frictionLimit && forceLength > 1e-6f)
         {
             float scale = frictionLimit / forceLength;
             Fx *= scale;
             Fy *= scale;
-            Debug.Log($"Friction limiting! Scale={scale:F2}");
         }
 
         // 5) мировая сила
         Vector3 force = wheelForward * Fx + wheelRight * Fy;
         _rigidbody.AddForceAtPosition(force, wheelPos, ForceMode.Force);
-
     }
 
 }

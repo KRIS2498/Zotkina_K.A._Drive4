@@ -3,197 +3,227 @@ using UnityEngine;
 public class KartTelemetry : MonoBehaviour
 {
     [Header("References")]
-    [SerializeField] private KartController _kartController;
-    [SerializeField] private KartEngine _kartEngine;
+    [SerializeField] private KartController kartController;
+    [SerializeField] private KartEngine kartEngine;
+    [SerializeField] private KartAero kartAero;
+    [SerializeField] private CarSuspension carSuspension;
+    [SerializeField] private Rigidbody rb;
 
-    [Header("Display Settings")]
-    [SerializeField] private bool _showTelemetry = true;
-    [SerializeField] private int _fontSize = 16;
-    [SerializeField] private Color _textColor = Color.white;
-    [SerializeField] private Color _headerColor = Color.yellow;
+    [Header("UI Settings")]
+    [SerializeField] private int fontSize = 12;
+    [SerializeField] private Color normalColor = Color.white;
+    [SerializeField] private Color warningColor = Color.yellow;
+    [SerializeField] private Color dangerColor = Color.red;
 
-    // Данные телеметрии
-    private struct TelemetryData
-    {
-        public float speedMps;
-        public float speedKph;
-        public float rpm;
-        public float engineTorque;
-        public float rearAxleFx;
-        public float frontAxleFy;
-        public float[] wheelLatV; // Боковые скорости колес (FL, FR, RL, RR)
-        public float throttle;
-        public float smoothedThrottle;
-        public float steer;
-        public float revLimiterFactor;
-        public float forwardSpeed;
-    }
+    // Стили будут созданы в OnGUI
+    private GUIStyle labelStyle;
+    private GUIStyle valueStyle;
+    private bool stylesInitialized = false;
 
-    private TelemetryData _currentData;
-    private Rigidbody _rigidbody;
+    private float[] suspensionForces = new float[4]; // FL, FR, RL, RR
+    private float[] wheelDistances = new float[4];
+    private float[] compressionValues = new float[4];
+    private float dragForce;
+    private float downforce;
 
     private void Awake()
     {
-        // Автоматически находим компоненты, если не установлены в инспекторе
-        if (_kartController == null)
-            _kartController = GetComponent<KartController>();
+        if (rb == null) rb = GetComponent<Rigidbody>();
+    }
 
-        if (_kartEngine == null && _kartController != null)
+    private void InitializeStyles()
+    {
+        if (stylesInitialized) return;
+
+        labelStyle = new GUIStyle()
         {
-            // Получаем ссылку на двигатель через KartController
-            var engineField = typeof(KartController).GetField("_engine",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (engineField != null)
-                _kartEngine = (KartEngine)engineField.GetValue(_kartController);
-        }
+            fontSize = fontSize,
+            normal = { textColor = normalColor },
+            alignment = TextAnchor.MiddleLeft
+        };
 
-        _rigidbody = GetComponent<Rigidbody>();
-        _currentData.wheelLatV = new float[4];
+        valueStyle = new GUIStyle()
+        {
+            fontSize = fontSize + 2,
+            fontStyle = FontStyle.Bold,
+            normal = { textColor = normalColor },
+            alignment = TextAnchor.MiddleLeft
+        };
+
+        stylesInitialized = true;
     }
 
     private void Update()
     {
-        if (!_showTelemetry) return;
-
         UpdateTelemetryData();
     }
 
     private void UpdateTelemetryData()
     {
-        if (_rigidbody == null) return;
-
-        // 1. Скорость
-        Vector3 velocity = _rigidbody.velocity;
-        _currentData.speedMps = velocity.magnitude;
-        _currentData.speedKph = _currentData.speedMps * 3.6f;
-
-        // 2. RPM и Torque из двигателя
-        if (_kartEngine != null)
+        // Обновляем данные каждый кадр
+        if (kartAero != null)
         {
-            _currentData.rpm = _kartEngine.CurrentRpm;
-            _currentData.engineTorque = _kartEngine.CurrentTorque;
-            _currentData.smoothedThrottle = _kartEngine.SmoothedThrottle;
-            _currentData.revLimiterFactor = _kartEngine.RevLimiterFactor;
+            // Нужно добавить публичные свойства в KartAero
         }
 
-        // 3. Получаем данные из KartController через рефлексию
-        GetKartControllerData();
-
-        // 4. Forward speed
-        _currentData.forwardSpeed = Vector3.Dot(velocity, transform.forward);
-    }
-
-    private void GetKartControllerData()
-    {
-        if (_kartController == null) return;
-
-        // Используем рефлексию для доступа к приватным полям KartController
-        var controllerType = typeof(KartController);
-
-        // Получаем поле _throttleInput
-        var throttleField = controllerType.GetField("_throttleInput",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        if (throttleField != null)
-            _currentData.throttle = (float)throttleField.GetValue(_kartController);
-
-        // Получаем поле _steerInput
-        var steerField = controllerType.GetField("_steerInput",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        if (steerField != null)
-            _currentData.steer = (float)steerField.GetValue(_kartController);
-
-        // Получаем поле _totalRearFx (если оно есть)
-        var rearFxField = controllerType.GetField("_totalRearFx",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        if (rearFxField != null)
-            _currentData.rearAxleFx = (float)rearFxField.GetValue(_kartController);
-
-        // Получаем поле _totalFrontFy (если оно есть)
-        var frontFyField = controllerType.GetField("_totalFrontFy",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        if (frontFyField != null)
-            _currentData.frontAxleFy = (float)frontFyField.GetValue(_kartController);
-
-        // Получаем поле _wheelLatV
-        var wheelLatVField = controllerType.GetField("_wheelLatV",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        if (wheelLatVField != null)
-            _currentData.wheelLatV = (float[])wheelLatVField.GetValue(_kartController);
+        if (carSuspension != null)
+        {
+            // Нужно добавить публичные свойства в CarSuspension
+        }
     }
 
     private void OnGUI()
     {
-        if (!_showTelemetry) return;
+        if (rb == null) return;
 
-        // Создаем стили
-        GUIStyle style = new GUIStyle(GUI.skin.label);
-        style.fontSize = _fontSize;
-        style.normal.textColor = _textColor;
-        style.fontStyle = FontStyle.Bold;
-
-        GUIStyle headerStyle = new GUIStyle(style);
-        headerStyle.normal.textColor = _headerColor;
-        headerStyle.fontSize = _fontSize + 2;
-
-        // Начинаем отрисовку
-        GUILayout.BeginArea(new Rect(10, 10, 450, 550));
-
-        // Заголовок
-        GUILayout.Label("=== KART TELEMETRY ===", headerStyle);
-        GUILayout.Space(5);
-
-        // 1. Скорость
-        GUILayout.Label($"Speed: {_currentData.speedMps:F2} m/s ({_currentData.speedKph:F1} km/h)", style);
-
-        // 2. RPM
-        GUILayout.Label($"RPM: {_currentData.rpm:F0}", style);
-
-        // 3. Текущий момент двигателя
-        GUILayout.Label($"Engine Torque: {_currentData.engineTorque:F2} Nm", style);
-
-        // 4. Суммарная продольная сила задней оси
-        GUILayout.Label($"Rear Axle Fx: {_currentData.rearAxleFx:F2} N", style);
-
-        // 5. Суммарная боковая сила передней оси
-        GUILayout.Label($"Front Axle Fy: {_currentData.frontAxleFy:F2} N", style);
-
-        // 6. Боковые скорости колес
-        GUILayout.Label("Wheel Lateral Velocities:", style);
-        if (_currentData.wheelLatV != null && _currentData.wheelLatV.Length >= 4)
+        // Инициализируем стили в OnGUI
+        if (!stylesInitialized)
         {
-            GUILayout.Label($"  FL: {_currentData.wheelLatV[0]:F3} m/s", style);
-            GUILayout.Label($"  FR: {_currentData.wheelLatV[1]:F3} m/s", style);
-            GUILayout.Label($"  RL: {_currentData.wheelLatV[2]:F3} m/s", style);
-            GUILayout.Label($"  RR: {_currentData.wheelLatV[3]:F3} m/s", style);
+            InitializeStyles();
         }
 
-        GUILayout.Space(10);
+        // Настройки окна
+        int windowWidth = 450;
+        int windowHeight = 650;
+        Rect windowRect = new Rect(10, 10, windowWidth, windowHeight);
 
-        // Дополнительная информация
-        GUILayout.Label("=== Additional Info ===", headerStyle);
-        GUILayout.Label($"Throttle: {_currentData.throttle:F2} ({_currentData.smoothedThrottle:F2})", style);
-        GUILayout.Label($"Steer: {_currentData.steer:F2}", style);
-        GUILayout.Label($"Rev Limiter: {_currentData.revLimiterFactor:P0}", style);
-        GUILayout.Label($"Forward Speed: {_currentData.forwardSpeed:F2} m/s", style);
+        // Фон окна
+        GUI.Box(windowRect, "ТЕЛЕМЕТРИЯ КАРТИНГА");
 
-        // Кнопка для скрытия/показа телеметрии
-        GUILayout.Space(10);
-        if (GUILayout.Button("Toggle Telemetry", GUILayout.Height(30)))
+        // Начальные позиции
+        int x = 20;
+        int y = 30;
+        int lineHeight = 25;
+        int sectionSpacing = 10;
+
+        // ? СКОРОСТЬ АВТОМОБИЛЯ
+        GUI.Label(new Rect(x, y, 200, lineHeight), "Скорость:", labelStyle);
+        float speedMps = rb.velocity.magnitude;
+        float speedKph = speedMps * 3.6f;
+
+        GUI.Label(new Rect(x + 200, y, 100, lineHeight), $"{speedMps:F1} м/с", valueStyle);
+        y += lineHeight;
+
+        GUI.Label(new Rect(x, y, 200, lineHeight), "Скорость (км/ч):", labelStyle);
+        GUI.Label(new Rect(x + 200, y, 100, lineHeight), $"{speedKph:F0} км/ч", valueStyle);
+        y += lineHeight + sectionSpacing;
+
+        // ? ОБОРОТЫ ДВИГАТЕЛЯ
+        if (kartEngine != null)
         {
-            _showTelemetry = !_showTelemetry;
+            GUI.Label(new Rect(x, y, 200, lineHeight), "Обороты двигателя:", labelStyle);
+            float rpm = kartEngine.CurrentRpm;
+
+            // Меняем цвет в зависимости от оборотов
+            GUIStyle rpmStyle = new GUIStyle(valueStyle);
+            if (rpm > 7000)
+                rpmStyle.normal.textColor = dangerColor;
+            else if (rpm > 6000)
+                rpmStyle.normal.textColor = warningColor;
+            else
+                rpmStyle.normal.textColor = normalColor;
+
+            GUI.Label(new Rect(x + 200, y, 100, lineHeight), $"{rpm:F0} RPM", rpmStyle);
+            y += lineHeight + sectionSpacing;
         }
 
-        GUILayout.EndArea();
+        // ? СИЛА АЭРОДИНАМИЧЕСКОГО СОПРОТИВЛЕНИЯ
+        if (kartAero != null)
+        {
+            GUI.Label(new Rect(x, y, 250, lineHeight), "Аэродинамическое сопротивление:", labelStyle);
+            GUI.Label(new Rect(x + 250, y, 100, lineHeight), $"{dragForce:F0} N", valueStyle);
+        }
+        else
+        {
+            GUI.Label(new Rect(x, y, 250, lineHeight), "Аэродинамическое сопротивление:", labelStyle);
+            GUI.Label(new Rect(x + 250, y, 100, lineHeight), "--- N", valueStyle);
+        }
+        y += lineHeight;
+
+        // ? СИЛА ПРИЖИМА КРЫЛА
+        if (kartAero != null)
+        {
+            GUI.Label(new Rect(x, y, 200, lineHeight), "Прижимная сила крыла:", labelStyle);
+            GUI.Label(new Rect(x + 200, y, 100, lineHeight), $"{downforce:F0} N", valueStyle);
+        }
+        else
+        {
+            GUI.Label(new Rect(x, y, 200, lineHeight), "Прижимная сила крыла:", labelStyle);
+            GUI.Label(new Rect(x + 200, y, 100, lineHeight), "--- N", valueStyle);
+        }
+        y += lineHeight + sectionSpacing;
+
+        // ? СИЛЫ ПОДВЕСКИ (по колесам)
+        GUI.Label(new Rect(x, y, 300, lineHeight), "СИЛЫ ПОДВЕСКИ:", labelStyle);
+        y += lineHeight;
+
+        string[] wheelNames = { "Перед-Лев", "Перед-Прав", "Зад-Лев", "Зад-Прав" };
+        string[] wheelShort = { "FL", "FR", "RL", "RR" };
+
+        for (int i = 0; i < 4; i++)
+        {
+            GUI.Label(new Rect(x, y, 80, lineHeight), wheelShort[i], labelStyle);
+            GUI.Label(new Rect(x + 80, y, 120, lineHeight), $"{wheelNames[i]}", labelStyle);
+            GUI.Label(new Rect(x + 200, y, 150, lineHeight), $"Сила: {suspensionForces[i]:F0} N", valueStyle);
+            y += lineHeight;
+        }
+        y += sectionSpacing;
+
+        // ? РАССТОЯНИЕ ДО ЗЕМЛИ
+        GUI.Label(new Rect(x, y, 300, lineHeight), "РАССТОЯНИЕ ДО ЗЕМЛИ:", labelStyle);
+        y += lineHeight;
+
+        for (int i = 0; i < 4; i++)
+        {
+            GUI.Label(new Rect(x, y, 80, lineHeight), wheelShort[i], labelStyle);
+            GUI.Label(new Rect(x + 80, y, 150, lineHeight), $"Дистанция: {wheelDistances[i]:F3} м", valueStyle);
+            y += lineHeight;
+        }
+        y += sectionSpacing;
+
+        // ? СТЕПЕНЬ СЖАТИЯ ПОДВЕСКИ
+        GUI.Label(new Rect(x, y, 300, lineHeight), "СЖАТИЕ ПОДВЕСКИ:", labelStyle);
+        y += lineHeight;
+
+        for (int i = 0; i < 4; i++)
+        {
+            GUI.Label(new Rect(x, y, 80, lineHeight), wheelShort[i], labelStyle);
+            GUI.Label(new Rect(x + 80, y, 150, lineHeight), $"Сжатие: {compressionValues[i]:F3} м", valueStyle);
+            y += lineHeight;
+        }
+        y += sectionSpacing;
+
+        // Разделительная линия
+        GUI.Label(new Rect(x, y, windowWidth - 40, 1), "", GUI.skin.horizontalSlider);
+        y += 20;
+
+        // ? ВЫСОТА ЦЕНТРА МАСС
+        GUI.Label(new Rect(x, y, 200, lineHeight), "Высота центра масс:", labelStyle);
+        float comHeight = rb.worldCenterOfMass.y;
+        GUI.Label(new Rect(x + 200, y, 100, lineHeight), $"{comHeight:F3} м", valueStyle);
+        y += lineHeight;
+
+        // Дополнительно: Ускорение
+        GUI.Label(new Rect(x, y, 200, lineHeight), "Ускорение:", labelStyle);
+        float acceleration = rb.velocity.magnitude > 0 ? Vector3.Dot(rb.velocity.normalized, rb.velocity) / Time.deltaTime : 0;
+        GUI.Label(new Rect(x + 200, y, 100, lineHeight), $"{acceleration:F1} м/с?", valueStyle);
     }
 
-    // Публичные методы для доступа к данным телеметрии (если нужны другим скриптам)
-    public float GetSpeedMps() => _currentData.speedMps;
-    public float GetSpeedKph() => _currentData.speedKph;
-    public float GetRPM() => _currentData.rpm;
-    public float GetEngineTorque() => _currentData.engineTorque;
-    public float GetRearAxleFx() => _currentData.rearAxleFx;
-    public float GetFrontAxleFy() => _currentData.frontAxleFy;
-    public float[] GetWheelLateralVelocities() => _currentData.wheelLatV;
+    // Методы для обновления данных (должны вызываться из других скриптов)
+    public void UpdateSuspensionData(int wheelIndex, float springForce, float damperForce,
+                                     float totalForce, float distance, float compression)
+    {
+        if (wheelIndex >= 0 && wheelIndex < 4)
+        {
+            suspensionForces[wheelIndex] = totalForce;
+            wheelDistances[wheelIndex] = distance;
+            compressionValues[wheelIndex] = compression;
+        }
+    }
 
-    public void ToggleTelemetry() => _showTelemetry = !_showTelemetry;
+    public void UpdateAeroData(float drag, float wingDownforce)
+    {
+        dragForce = drag;
+        downforce = wingDownforce;
+    }
 }
